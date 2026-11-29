@@ -4,6 +4,7 @@ import { fmtHour } from "./format";
 import { fetchPoint } from "./openmeteo";
 import type { Place } from "./places";
 
+type Fetch = (p: Place) => ReturnType<typeof fetchPoint>;
 type Show = (title: string, options: NotificationOptions & { image?: string }) => Promise<void>;
 
 const STATE = "weather-state";
@@ -16,14 +17,15 @@ async function readJson<T>(cache: Cache, path: string, fallback: T): Promise<T> 
   }
 }
 
-export async function runCheck(show: Show): Promise<number> {
+// The page passes its query cache as `get` (no second request for what Home already loaded); the worker fetches.
+export async function runCheck(show: Show, get: Fetch = fetchPoint): Promise<number> {
   const cache = await caches.open(STATE);
   const list = await readJson<Place[]>(cache, "/state/places.json", []);
   const sent = new Set(await readJson<string[]>(cache, "/state/sent.json", []));
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   let shown = 0;
   for (const p of list.filter((x) => x.alerts)) {
-    const fc = await fetchPoint(p).catch(() => null);
+    const fc = await get(p).catch(() => null);
     if (!fc) continue;
     for (const a of evaluate(fc)) {
       const tag = alertTag(p.id, a);

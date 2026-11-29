@@ -1,5 +1,7 @@
 import { useEffect } from "react";
-import { usePlaces } from "./places";
+import { useQueryClient } from "@tanstack/react-query";
+import { coordKey, usePlaces } from "./places";
+import { fetchPoint } from "./openmeteo";
 import { runCheck } from "./watch";
 
 export const notificationsSupported = () => typeof window !== "undefined" && "Notification" in window;
@@ -47,12 +49,16 @@ export const sendTestAlert = () =>
 // While the app is open: check on start and every 30 minutes, for the places that have alerts on.
 // The service worker covers the closed app where it can.
 export function useAlertWatch() {
+  const qc = useQueryClient();
   const watched = usePlaces().filter((p) => p.alerts).map((p) => p.id).join(",");
   useEffect(() => {
     if (!watched || !notificationsSupported() || Notification.permission !== "granted") return;
-    const tick = () => void runCheck(show).catch(() => {});
+    // Same key and freshness as usePointForecast: places already on Home cost no request.
+    const get = (p: { lat: number; lon: number }) =>
+      qc.fetchQuery({ queryKey: ["point", coordKey(p.lat, p.lon)], queryFn: () => fetchPoint(p), staleTime: 30 * 60_000 });
+    const tick = () => void runCheck(show, get).catch(() => {});
     tick();
     const id = setInterval(tick, 30 * 60_000);
     return () => clearInterval(id);
-  }, [watched]);
+  }, [watched, qc]);
 }

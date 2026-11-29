@@ -89,3 +89,20 @@ test("panning the map inside the loaded area sends no new forecast requests (Ope
   await page.waitForTimeout(1500);
   expect(gridRequests - before).toBe(0);
 });
+
+test("after a 429 the map stops asking Open-Meteo for a minute", async ({ page }) => {
+  await mockNetwork(page);
+  let gridRequests = 0;
+  await page.route(/open-meteo\.com/, (route) => {
+    if (!/latitude=[^&]*%2C/.test(route.request().url())) return route.fallback();
+    gridRequests++;
+    return route.fulfill({ status: 429, json: { error: true, reason: "Minutely API request limit exceeded" } });
+  });
+  await page.goto("/observatory?lat=-38.3&lon=-57.0");
+  await expect(page.getByText(/Esperá un minuto/)).toBeVisible();
+  for (let i = 0; i < 3; i++) {
+    await page.getByRole("button", { name: "Zoom out" }).click();
+    await page.waitForTimeout(1000); // past the 800 ms settle: each zoom-out would ask for a bigger box
+  }
+  expect(gridRequests).toBe(1);
+});

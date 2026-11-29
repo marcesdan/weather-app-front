@@ -10,7 +10,13 @@ import "./styles/theme-variables.css";
 import App from "./App";
 import { mirrorForWorker } from "./lib/places";
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 2, refetchOnWindowFocus: true } } });
+const queryClient = new QueryClient({ defaultOptions: {
+    queries: {
+      // A 429 means "slow down": retrying at once only extends the block.
+      retry: (n, e) => n < 2 && !String(e).includes("429"),
+      refetchOnWindowFocus: true,
+    },
+  }, });
 mirrorForWorker();
 
 createRoot(document.getElementById("root")!).render(
