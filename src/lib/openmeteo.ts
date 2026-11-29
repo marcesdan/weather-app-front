@@ -54,7 +54,7 @@ export function fieldBox(view: Box, prev: Box | null): Box {
   if (prev) {
     const [ps, pw, pn, pe] = prev;
     const pspan = Math.max(pn - ps, pe - pw);
-    if (s >= ps && w >= pw && n <= pn && e <= pe && pspan <= span * 3) return prev;
+    if (s >= ps && w >= pw && n <= pn && e <= pe && pspan <= span * 6) return prev; // zooming in ~2.5 levels reuses it
   }
   const step = span / 2;
   const snap = (v: number, f: (x: number) => number) => f(v / step) * step;

@@ -3,7 +3,11 @@ import onecall from "./data/onecall.json" with { type: "json" };
 import geoDirect from "./data/geo-direct.json" with { type: "json" };
 
 export const API = "http://api.test/api/v1";
-export const ONECALL = onecall;
+// The recorded forecast moves to today (whole days, so its hours keep their clock): the mocked Open-Meteo hours start now.
+const shift = Math.floor((Date.now() / 1000 - onecall.current.dt) / 86400) * 86400;
+const TIME_KEYS = new Set(["dt", "sunrise", "sunset", "moonrise", "moonset"]);
+const moved = JSON.parse(JSON.stringify(onecall), (k, v) => (TIME_KEYS.has(k) && typeof v === "number" ? v + shift : v)) as typeof onecall;
+export const ONECALL = moved;
 // Ionic keeps left pages mounted (hidden); assertions about "the screen" look at the visible page only.
 export const screen = (page: Page) => page.locator("ion-router-outlet > .ion-page:not(.ion-page-hidden)");
 // A spot off Mar del Plata: reverse geocoding returns [] at sea (v1 crashed there).
@@ -56,7 +60,7 @@ export async function mockNetwork(page: Page, { reverse = [] }: Partial<Mock> = 
   await page.route(`${API}/**`, (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace("/api/v1/", "");
-    if (path === "onecall") return route.fulfill({ json: onecall });
+    if (path === "onecall") return route.fulfill({ json: moved });
     if (path === "geo/direct") return route.fulfill({ json: url.searchParams.get("city")?.startsWith("Mar") ? geoDirect : [] });
     if (path === "geo/reverse") return route.fulfill({ json: reverse });
     if (path === "ip-api")

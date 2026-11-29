@@ -37,6 +37,10 @@ describe("map field box", () => {
     const first = fieldBox([-39, -59, -37, -56], null);
     expect(fieldBox([-38.6, -58.5, -37.4, -56.4], first)).toBe(first);
   });
+  it("zooming in a couple of levels inside the fetched box reuses it", () => {
+    const first = fieldBox([-40, -62, -36, -54], null);
+    expect(fieldBox([-40, -60, -36, -56], first)).toBe(first);
+  });
   it("zooming far out asks for a new box, clamped to real latitudes and one world", () => {
     const first = fieldBox([-39, -59, -37, -56], null);
     const out = fieldBox([-95, -224, 51, 120], first);

@@ -27,8 +27,10 @@ type Live = keyof typeof LIVE;
 type View = Layer | Live;
 const isLive = (v: View): v is Live => v in LIVE;
 
-const ROWS = 6;
-const COLS = 6;
+// Open-Meteo counts every grid point as one call (5000/h, 10000/day per IP): 25 points per field, and the sea grid
+// only while the Olas layer is on.
+const ROWS = 5;
+const COLS = 5;
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export default function Observatory() {
@@ -47,11 +49,13 @@ export default function Observatory() {
   const [hour, setHour] = useState(0);
   // The field covers a box larger than the view; panning inside it never refetches (Open-Meteo rate limits).
   const [box, setBox] = useState<Box | null>(null);
+  const coolUntil = useRef(0); // after a 429, map moves stop asking Open-Meteo for a minute
   const onView = useMemo(() => {
     let t = 0;
     return (view: Box) => {
       clearTimeout(t);
-      t = window.setTimeout(() => setBox((prev) => fieldBox(view, prev)), 500); // settle after a drag or zoom
+      if (Date.now() < coolUntil.current) return;
+      t = window.setTimeout(() => setBox((prev) => fieldBox(view, prev)), 800); // settle after a drag or a run of wheel ticks
     };
   }, []);
   const [picked, setPicked] = useState<{ lat: number; lon: number } | null>(params.has("lat") ? start : null);
@@ -63,14 +67,27 @@ export default function Observatory() {
     gcTime: 2 * 60 * 60_000,
     retry: false, // a 429 will not clear in a second; the next view change tries again
     placeholderData: (prev) => prev,
-    queryFn: async (): Promise<Field> => {
-      const [s, w, n, e] = box!;
-      const pts = grid(s, w, n, e, ROWS, COLS);
-      const [atmo, sea] = await Promise.all([fetchGridAtmo(pts), fetchGridSea(pts).catch(() => pts.map(() => ({ time: [] })))]);
-      return { rows: ROWS, cols: COLS, south: s, west: w, north: n, east: e, atmo, sea };
-    },
+    queryFn: () =>
+      fetchGridAtmo(grid(...box!, ROWS, COLS)).catch((e: Error) => {
+        if (e.message.endsWith("429")) coolUntil.current = Date.now() + 60_000;
+        throw e;
+      }),
   });
-  const times = field.data?.atmo[0]?.time ?? [];
+  const sea = useQuery({
+    queryKey: ["field-sea", box?.join(",")],
+    enabled: !!box && layer === "waves",
+    staleTime: 60 * 60_000,
+    gcTime: 2 * 60 * 60_000,
+    retry: false,
+    placeholderData: (prev) => prev,
+    queryFn: () => fetchGridSea(grid(...box!, ROWS, COLS)).catch(() => []),
+  });
+  const fieldData = useMemo((): Field | null => {
+    if (!field.data || !box) return null;
+    const [s, w, n, e] = box;
+    return { rows: ROWS, cols: COLS, south: s, west: w, north: n, east: e, atmo: field.data, sea: sea.data ?? [] };
+  }, [field.data, sea.data, box]);
+  const times = field.data?.[0]?.time ?? [];
 
   return (
     <IonPage>
@@ -95,7 +112,7 @@ export default function Observatory() {
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="relative h-[45dvh] shrink-0 lg:h-auto lg:flex-1">
-          <MapView start={start} field={field.data ?? null} layer={layer} hour={hour} picked={picked} onBounds={onView} onPick={setPicked} />
+          <MapView start={start} field={fieldData} layer={layer} hour={hour} picked={picked} onBounds={onView} onPick={setPicked} />
           <div className="pointer-events-none absolute inset-x-0 top-0 z-[500] flex flex-wrap gap-1.5 p-2">
             <div role="radiogroup" aria-label="Capa" className="pointer-events-auto flex gap-1 rounded-lg border bg-background/90 p-1 shadow-sm">
               {([...Object.keys(LAYERS), ...Object.keys(LIVE)] as View[]).map((l) => (
@@ -121,7 +138,7 @@ export default function Observatory() {
           )}
           {field.isError && (
             <p className="absolute inset-x-2 bottom-14 z-[500] rounded-md bg-background/95 p-2 text-center text-sm">
-              No pudimos cargar el pronóstico del mapa. Mové el mapa para reintentar.
+              No pudimos cargar el pronóstico del mapa. Esperá un minuto y mové el mapa para reintentar.
             </p>
           )}
         </div>
